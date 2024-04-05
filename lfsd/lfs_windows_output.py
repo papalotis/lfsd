@@ -1,12 +1,13 @@
 """
-Relay the desired steering, throttle and brake values to a VJoy device
+Relay the desired steering, throttle and brake values to a VJoy device. 
+The script receives packets tee values for pt1 fitlers for the values.
 """
-import math
 import socket
 import struct
 import sys
 import time
 from collections import deque
+from dataclasses import dataclass, field
 from itertools import count
 from typing import cast
 
@@ -35,9 +36,25 @@ def linearly_interpolate(
 JOYSTICK_SOCKET = 30002
 
 
-def decode_packet(
-    packet: bytes,
-) -> tuple[float, float, float, float, int, float, float]:
+TYPE_PACKET = tuple[
+    float,  # steering
+    float,  # throttle
+    float,  # brake
+    float,  # clutch
+    int,  # gear_delta
+    float,  # time_send
+    float,  # tee_steering
+    float,  # tee_throttle
+    float,  # tee_brake
+    float,  # desired_velocity
+    float,  # kp
+    float,  # ki
+    float,  # kd
+    float,  # current velocity
+]
+
+
+def decode_packet(packet: bytes) -> TYPE_PACKET:
     """
     Decodes a packet containing steering, throttle and brake information
 
@@ -47,11 +64,8 @@ def decode_packet(
     Returns:
         The steering, throttle brake, clutch percentages as floats and the gear change as int
     """
-    fmt = "4fid3f"
-    values = cast(
-        tuple[float, float, float, float, int, float, float, float, float],
-        struct.unpack(fmt, packet),
-    )
+    fmt = "4fid8f"
+    values = cast(TYPE_PACKET, struct.unpack(fmt, packet))
 
     return values
 
@@ -87,9 +101,84 @@ def linearly_combine_values_over_time(
     Returns:
         The combined value
     """
-    tee_star = 1 / (tee / delta_time + 1)
-    combined_value = tee_star * (new_value - previous_value) + previous_value
+
+    tee_over_delta_time = tee / delta_time
+    tee_over_delta_time_plus_1 = tee_over_delta_time + 1
+    tee_star = 1 / tee_over_delta_time_plus_1
+
+    value_diff = new_value - previous_value
+
+    combined_value = tee_star * value_diff + previous_value
     return combined_value
+
+
+@dataclass
+class PID:
+    kp: float
+    ki: float
+    kd: float
+    min_value: float | None = None
+    max_value: float | None = None
+    setpoint: float = field(default=0.0)
+    time_of_last_calculation: float | None = field(default=None, init=False)
+    integral: float = field(default=0.0, init=False)
+    previous_error: float = field(default=0.0, init=False)
+
+    def calculate(self, sensor_value: float) -> float:
+        """
+        Calculate the PID value
+        """
+        current_time = time.time()
+
+        if self.time_of_last_calculation is None:
+            self.time_of_last_calculation = current_time
+            return 0.0
+
+        delta_time = current_time - self.time_of_last_calculation
+
+        if delta_time == 0:
+            return 0.0
+
+        self.time_of_last_calculation = current_time
+
+        error = self.setpoint - sensor_value
+
+        self.integral += error * delta_time
+        derivative = (error - self.previous_error) / delta_time
+
+        self.previous_error = error
+
+        pid_value = self.kp * error + self.ki * self.integral + self.kd * derivative
+
+        if self.min_value is not None:
+            pid_value = max(pid_value, self.min_value)
+
+        if self.max_value is not None:
+            pid_value = min(pid_value, self.max_value)
+
+        return pid_value
+
+
+def default_values() -> TYPE_PACKET:
+    """
+    Returns the default values for the packet
+    """
+    return (
+        0.0,
+        0.0,
+        0.5,
+        0.0,
+        0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -1 * float("inf"),
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    )
 
 
 def main() -> None:
@@ -109,6 +198,8 @@ def main() -> None:
 
     delays: deque[float] = deque(maxlen=100)
 
+    pid = PID(0.0, 0.0, 0.0, -1, 1)
+
     try:
         j = pyvjoy.VJoyDevice(1)
 
@@ -116,59 +207,129 @@ def main() -> None:
 
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.bind(("0.0.0.0", joystick_socket))
-            sock.settimeout(1.0)
 
-            current_steering, current_throttle, current_brake = [0] * 3
+            timeout_secs = 0.01
+            sock.settimeout(timeout_secs)
+
+            current_steering, current_throttle, current_brake = [None] * 3
+            (
+                steering,
+                throttle,
+                brake,
+                clutch,
+                gear_delta,
+                time_send,
+                tee_steering,
+                tee_throttle,
+                tee_brake,
+                pid.setpoint,
+                pid.kp,
+                pid.ki,
+                pid.kd,
+                current_velocity,
+            ) = default_values()
+
+            n_consecutive_timeouts = 0
 
             for _ in count():
                 # Receive data.
                 try:
-                    data = sock.recv(384)
+                    data = sock.recv(1024)
                 except socket.timeout:
-                    print("waiting for data")
+                    n_consecutive_timeouts += 1
 
-                    time.sleep(1.5)
-                    continue
+                    if n_consecutive_timeouts > 100:
+                        # reset values on timeout
 
-                prev_receive_time = receive_time
-                receive_time = time.time()
+                        pid = PID(0.0, 0.0, 0.0, -1, 1)
 
-                delta_receive_time = receive_time - prev_receive_time
+                        (
+                            steering,
+                            throttle,
+                            brake,
+                            clutch,
+                            gear_delta,
+                            time_send,
+                            tee_steering,
+                            tee_throttle,
+                            tee_brake,
+                            pid.setpoint,
+                            pid.kp,
+                            pid.ki,
+                            pid.kd,
+                            current_velocity,
+                        ) = default_values()
+                else:
+                    if not data:
+                        break
 
-                if not data:
-                    break
+                    n_consecutive_timeouts = 0
 
-                (
-                    steering,
-                    throttle,
-                    brake,
-                    clutch,
-                    gear_delta,
-                    time_send,
-                    tee_steering,
-                    tee_throttle,
-                    tee_brake,
-                ) = decode_packet(data)
+                    (
+                        steering,
+                        throttle,
+                        brake,
+                        clutch,
+                        gear_delta,
+                        time_send,
+                        tee_steering,
+                        tee_throttle,
+                        tee_brake,
+                        pid.setpoint,
+                        pid.kp,
+                        pid.ki,
+                        pid.kd,
+                        current_velocity,
+                    ) = decode_packet(data)
 
-                current_steering = linearly_combine_values_over_time(
-                    tee_steering, delta_receive_time, current_steering, steering
+                # print(f"Steering: {steering}, Throttle: {throttle}, Brake: {brake}, Clutch: {clutch}, Gear delta: {gear_delta}, Time send: {time_send}, Tee steering: {tee_steering}, Tee throttle: {tee_throttle}, Tee brake: {tee_brake}, Desired velocity: {desired_velocity}, Kp: {pid.kp}, Ki: {pid.ki}, Kd: {pid.kd}, Setpoint: {pid.setpoint}")
+
+                # Calculate the PID value
+                if pid.setpoint != -1 * float("inf"):
+                    pid_value = pid.calculate(current_velocity)
+                    throttle_brake = pid_value
+                    throttle = max(throttle_brake, 0)
+                    brake = max(-throttle_brake, 0)
+
+                prev_receive_time, new_receive_time = receive_time, time.time()
+
+                delta_receive_time = new_receive_time - prev_receive_time
+                # print(f"Delta receive time: {delta_receive_time * 1000:.1f}ms")
+                receive_time = new_receive_time
+
+                delta_receive_time = max(delta_receive_time, 0.002)
+
+                current_steering = (
+                    linearly_combine_values_over_time(
+                        tee_steering, delta_receive_time, current_steering, steering
+                    )
+                    if current_steering is not None
+                    else steering
                 )
 
-                current_throttle = linearly_combine_values_over_time(
-                    tee_throttle, delta_receive_time, current_throttle, throttle
+                current_throttle = (
+                    linearly_combine_values_over_time(
+                        tee_throttle, delta_receive_time, current_throttle, throttle
+                    )
+                    if current_throttle is not None
+                    else throttle
                 )
 
-                current_brake = linearly_combine_values_over_time(
-                    tee_brake, delta_receive_time, current_brake, brake
+                current_brake = (
+                    linearly_combine_values_over_time(
+                        tee_brake, delta_receive_time, current_brake, brake
+                    )
+                    if current_brake is not None
+                    else brake
                 )
 
                 diff = receive_time - time_send
 
                 delays.append(diff)
 
-                mean_diff = math.mean(delays)
+                mean_diff = sum(delays) / len(delays)
                 mean_diff_ms = mean_diff * 1000
-                print(f"Mean delay: {mean_diff_ms:.1f}ms")
+                # print(f"Mean delay: {mean_diff_ms:.1f}ms")
 
                 steering_axis_val = map_to_axis(current_steering, -1, 1)
                 throttle_axis_val = map_to_axis(current_throttle, 0, 1)

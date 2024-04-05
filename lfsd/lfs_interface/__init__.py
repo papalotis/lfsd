@@ -87,6 +87,10 @@ class LFSInterface(ABC):
         tee_steering: float = 0.0,
         tee_throttle: float = 0.0,
         tee_brake: float = 0.0,
+        desised_longitudinal_velocity: float = 0.0,
+        kp: float = 0.0,
+        ki: float = 0.0,
+        kd: float = 0.0,
     ) -> None:
         """
         Sends a driving command to LFS.
@@ -101,6 +105,10 @@ class LFSInterface(ABC):
             tee_steering: The tee value to use for steering (for pt1 filter). If set to 0 (default), it will set the steering value to the exact value. For any other value, it will use a PT1 filter to smooth the steering value. The higher the value, the more smoothing will be applied.
             tee_throttle: The tee value to use for throttle (for pt1 filter), defaults to 0.0
             tee_brake: The tee value to use for brake (for pt1 filter), defaults to 0.0
+            desised_longitudinal_velocity: The desired longitudinal velocity for the car, defaults to 0.0
+            kp: The proportional gain for the PID velocity controller, defaults to 0.0
+            ki: The integral gain for the PID velocity controller, defaults to 0.0
+            kd: The derivative gain for the PID velocity controller, defaults to 0.0
         """
         if time_ is None:
             time_ = time.time()
@@ -115,6 +123,10 @@ class LFSInterface(ABC):
             tee_steering,
             tee_throttle,
             tee_brake,
+            desised_longitudinal_velocity,
+            kp,
+            ki,
+            kd,
         )
 
     async def teleport_car(
@@ -332,3 +344,32 @@ class LFSInterface(ABC):
 
     async def send_lfs_restart_race_command(self) -> None:
         await self.__outsim_interface.send_lfs_command("/restart")
+
+    async def load_car_with_setup_in_lfs(
+        self, car_name: str, setup_name: str | None
+    ) -> None:
+        # process to load car and setup
+
+        # end session (/end)
+        # unjoin (/clear)
+        # load car (e.g. /car XRT)
+        # load setup (e.g. /setup lowdf)
+        # join (/join)
+        # start session (/restart)
+
+        command_setup = "/setup" if setup_name is None else f"/setup {setup_name}"
+
+        commands = [
+            "/end",
+            "/clear",
+            f"/car {car_name}",
+            command_setup,
+            "/join",
+            "/press enter",
+        ]
+
+        sleep_between = 1.5
+
+        for command in commands:
+            await self.__outsim_interface.send_lfs_command(command)
+            await asyncio.sleep(sleep_between)

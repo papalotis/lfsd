@@ -129,6 +129,8 @@ class OutsimInterface:
             Callable[[ObjectHitEvent], Coroutine[Any, Any, Any]]
         ] = []
 
+        self.__latest_lfs_data: LFSData | None = None
+
         self._mmap_path = get_propagator_write_path() / "mmap_data"
         self._mmap_path.parent.mkdir(parents=True, exist_ok=True)
         self._mmap_fd = os.open(str(self._mmap_path.absolute()), os.O_RDWR)
@@ -429,6 +431,8 @@ class OutsimInterface:
                 raw_outgauge_data=raw_outgauge_data,
             )
 
+            self.__latest_lfs_data = data
+
             yield data
 
     async def send_outputs(
@@ -442,6 +446,10 @@ class OutsimInterface:
         tee_steering: float,
         tee_throttle: float,
         tee_brake: float,
+        desired_longitudinal_velocity: float,
+        kp: float,
+        ki: float,
+        kd: float,
     ) -> None:
         """
         Send the outputs to the vjoy port
@@ -458,8 +466,19 @@ class OutsimInterface:
             tee_steering: The tee parameter for the steering (pt1). If set to 0, the new inputs are set exactly. The higher the value the more the new inputs are ignored.
             tee_throttle: Like `tee_steering` but for the throttle.
             tee_brake: Like `tee_steering` but for the brake.
+            desired_longitudinal_velocity: The desired longitudinal velocity of the car.
+            kp: The proportional gain for the PID controller.
+            ki: The integral gain for the PID controller.
+            kd: The derivative gain for the PID controller.
         """
-        fmt = "4fid3f"
+        fmt = "4fid8f"
+
+        assert self.__latest_lfs_data is not None
+
+        current_velocity = (
+            self.__latest_lfs_data.processed_outsim_data.linear_velocity_local[0]
+        )
+
         packet = struct.pack(
             fmt,
             steering_percentage,
@@ -471,6 +490,11 @@ class OutsimInterface:
             tee_steering,
             tee_throttle,
             tee_brake,
+            desired_longitudinal_velocity,
+            kp,
+            ki,
+            kd,
+            current_velocity,
         )
         await self.vjoy_asocket.send(packet)
 
