@@ -104,7 +104,21 @@ class BinInterface:
         return parse_car_info(path)
 
     def wheel_offsets_xy(self, car_name: str) -> FloatArray:
-        car_info = self.load_bin_file_for_car(car_name)
+        try:
+            car_info = self.load_bin_file_for_car(car_name)
+        except FileNotFoundError:
+            if car_name == "MRT":
+                # we can hardcode the values for the MRT
+                # for when we train in a computer that does not have LFS installed
+                return np.array(
+                    [
+                        [-1.08299994, 0.570952],
+                        [-1.08299994, -0.570952],
+                        [0.68599999, 0.5857572],
+                        [0.68599999, -0.5857572],
+                    ]
+                )
+            raise
 
         return_value: list[tuple[float, float]] = []
         for name, wheel in car_info["wheels"].items():
