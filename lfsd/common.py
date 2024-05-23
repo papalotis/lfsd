@@ -82,7 +82,7 @@ def is_wsl2() -> bool:
     if platform.system() != "Linux":
         return False
 
-    return b"WSL2" in check_output(["uname", "-r"])
+    return b"microsoft" in check_output(["uname", "-r"]).lower()
 
 
 def get_machine_ip_address() -> str:
