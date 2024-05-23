@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Callable, Coroutine
 
 from lfsd.bin_interface import BinInterface
-from lfsd.common import get_wsl2_host_ip_address, is_wsl2
+from lfsd.common import get_wsl2_host_ip_address, is_wsl1, is_wsl2
 from lfsd.common_types import FloatArray
 from lfsd.lyt_interface.detection_model import (
     BasicConicalDetectionModel,
@@ -196,7 +196,7 @@ class LFSInterface(ABC):
         if platform.system() == "Windows":
             return "C:\LFS"
         # if wsl2
-        if is_wsl2():
+        if is_wsl2() or is_wsl1():
             return "/mnt/c/LFS"
 
         # cannot handle other cases

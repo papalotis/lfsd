@@ -82,6 +82,17 @@ def is_wsl2() -> bool:
     if platform.system() != "Linux":
         return False
 
+    return b"WSL2" in check_output(["uname", "-r"])
+
+
+def is_wsl1() -> bool:
+    # no need to check for wsl2 explicitly when not on Linux
+    if platform.system() != "Linux":
+        return False
+
+    if is_wsl2():
+        return False
+
     return b"microsoft" in check_output(["uname", "-r"]).lower()
 
 
