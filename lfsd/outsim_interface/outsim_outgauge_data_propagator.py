@@ -43,13 +43,20 @@ class OutsimOutgaugeDataPropagator:
         self._mmap = mmap.mmap(self._opened_file, 1024)
 
     async def __aenter__(self) -> OutsimOutgaugeDataPropagator:
-        self._outsim_server = await asyncio_dgram.bind(  # type: ignore
-            ("0.0.0.0", self.outsim_port)
-        )
+        try:
+            self._outsim_server = await asyncio_dgram.bind(  # type: ignore
+                ("0.0.0.0", self.outsim_port)
+            )
 
-        self._outgauge_server = await asyncio_dgram.bind(  # type: ignore
-            ("0.0.0.0", self.outgauge_port)
-        )
+            self._outgauge_server = await asyncio_dgram.bind(  # type: ignore
+                ("0.0.0.0", self.outgauge_port)
+            )
+        except OSError:
+            print(
+                f"Could not bind to the Outsim and Outgauge ports: {self.outsim_port}, {self.outgauge_port}",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
 
         return self
 
