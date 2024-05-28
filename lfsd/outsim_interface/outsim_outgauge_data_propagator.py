@@ -74,9 +74,18 @@ class OutsimOutgaugeDataPropagator:
         assert self._outsim_server is not None
         assert self._outgauge_server is not None
 
+        import time
+
+        time_before = time.time()
+
         for i in count():
             outsim_data, _ = await self._outsim_server.recv()
             outgauge_data, _ = await self._outgauge_server.recv()
+
+            time_after = time.time()
+
+            diff = time_after - time_before
+            print(f"Time taken: {diff}")
 
             current_time = int(time.time() * 1000)
             current_time_bytes = current_time.to_bytes(8, "little")
