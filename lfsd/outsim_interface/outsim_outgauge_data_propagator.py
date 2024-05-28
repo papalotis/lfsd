@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import mmap
 import os
+import socket
 import sys
 import time
 from itertools import count
@@ -30,17 +31,25 @@ class OutsimOutgaugeDataPropagator:
 
         self.outsim_port: int | None = None
         self.outgauge_port: int | None = None
+        # self.broadcast_port = 43210
 
         self.check_lfs_cfg_and_load_ports()
 
-        self._propagator_write_path = get_propagator_write_path() / "mmap_data"
-        self._propagator_write_path.parent.mkdir(parents=True, exist_ok=True)
+        self.multicast_group = "224.0.0.1"
+        self.mulitcast_port = 43210
 
-        self._opened_file = os.open(
-            str(self._propagator_write_path), os.O_CREAT | os.O_RDWR
-        )
-        os.ftruncate(self._opened_file, 1024)
-        self._mmap = mmap.mmap(self._opened_file, 1024)
+        # self.broadcast_socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        # self.broadcast_socket.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+
+        # self._propagator_write_path = get_propagator_write_path() / "socket"
+        # self._propagator_write_path.parent.mkdir(parents=True, exist_ok=True)
+        # self._propagator_write_path.unlink(missing_ok=True)
+
+        # self._opened_file = os.open(
+        #     str(self._propagator_write_path), os.O_CREAT | os.O_RDWR
+        # )
+        # os.ftruncate(self._opened_file, 1024)
+        # self._mmap = mmap.mmap(self._opened_file, 1024)
 
     async def __aenter__(self) -> OutsimOutgaugeDataPropagator:
         try:
@@ -51,6 +60,9 @@ class OutsimOutgaugeDataPropagator:
             self._outgauge_server = await asyncio_dgram.bind(  # type: ignore
                 ("0.0.0.0", self.outgauge_port)
             )
+
+            # self.broadcast_socket.bind(("0.0.0.0", self.broadcast_port))
+
         except OSError:
             print(
                 f"Could not bind to the Outsim and Outgauge ports: {self.outsim_port}, {self.outgauge_port}",
@@ -78,6 +90,12 @@ class OutsimOutgaugeDataPropagator:
 
         time_before = time.time()
 
+        loop = asyncio.get_running_loop()
+        transport, protocol = await loop.create_datagram_endpoint(
+            lambda: asyncio.DatagramProtocol(),
+            remote_addr=(self.multicast_group, self.mulitcast_port),
+        )
+
         for i in count():
             outsim_data, _ = await self._outsim_server.recv()
             outgauge_data, _ = await self._outgauge_server.recv()
@@ -93,8 +111,13 @@ class OutsimOutgaugeDataPropagator:
             current_time_bytes = current_time.to_bytes(8, "little")
             combined = current_time_bytes + outgauge_data + outsim_data + b"ENDOFDATA"
 
-            self._mmap.seek(0)
-            self._mmap.write(combined)
+            # self.broadcast_socket.sendto(combined, ("<broadcast>", self.broadcast_port))
+            transport.sendto(combined)
+
+            # print(f"sent data {i}")
+
+            # self._mmap.seek(0)
+            # self._mmap.write(combined)
 
     def load_cfg_outsim_outgauge(self) -> dict[str, dict[str, str]]:
         """

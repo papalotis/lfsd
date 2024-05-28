@@ -60,6 +60,7 @@ class LFSInterface(ABC):
             lfs_path=lfs_installation_path,
             game_address=lfs_computer_ip,
             detection_model=detection_model,
+            on_lfs_data=self.on_lfs_data,
         )
         self.__bin_interface = BinInterface(lfs_installation_path)
 
@@ -221,9 +222,10 @@ class LFSInterface(ABC):
         # )
 
     async def __loop_outsim(self) -> None:
-        async with self.__outsim_interface:
-            async for data in self.__outsim_interface:
-                await self.on_lfs_data(data)
+        await self.__outsim_interface.bind_outsim_outgauge()
+        # async with self.__outsim_interface:
+        #     async for data in self.__outsim_interface:
+        #         await self.on_lfs_data(data)
 
     def additional_spinners(self) -> list[Coroutine[Any, Any, Any]]:
         """
