@@ -155,7 +155,7 @@ class SetterDatagramProtocol(aio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         if self._now_processing:
-            print("skipping data")
+            # print("skipping data")
             return
 
         aio.create_task(self.process(data))
@@ -470,14 +470,10 @@ class OutsimInterface:
         import socket
 
         # Create the socket
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.bind(("0.0.0.0", 43210))
-
-        # Join the multicast group
-        multicast_group = "224.0.0.1"
-        mreq = struct.pack("4sl", socket.inet_aton(multicast_group), socket.INADDR_ANY)
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
 
         loop = aio.get_event_loop()
 

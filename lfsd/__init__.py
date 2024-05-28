@@ -2,13 +2,15 @@
 
 import platform
 
+from lfsd.common import is_wsl1
 from lfsd.lfs_interface import LFSInterface
 from lfsd.lfs_samples_dict import LFSSamplesDict
 from lfsd.lyt_interface.cone_observation import ConeTypes, ObservedCone
 from lfsd.outsim_interface import LFSData
 from lfsd.outsim_interface.insim_utils import ObjectHitEvent
 
-if platform.system() != "Windows":
+if platform.system() != "Windows" and not is_wsl1():
+    # wsl 1 uvloop multicast does not work
     # import uvloop only when not running on Windows
     try:
         import uvloop
@@ -17,7 +19,7 @@ if platform.system() != "Windows":
     else:
         uvloop.install()
 
-__version__ = "0.1.5.10"
+__version__ = "0.1.5.11"
 
 
 __all__ = [
