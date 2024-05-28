@@ -222,10 +222,8 @@ class LFSInterface(ABC):
         # )
 
     async def __loop_outsim(self) -> None:
-        await self.__outsim_interface.bind_outsim_outgauge()
-        # async with self.__outsim_interface:
-        #     async for data in self.__outsim_interface:
-        #         await self.on_lfs_data(data)
+        async with self.__outsim_interface:
+            await self.__outsim_interface.bind_outsim_outgauge()
 
     def additional_spinners(self) -> list[Coroutine[Any, Any, Any]]:
         """

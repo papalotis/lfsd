@@ -63,7 +63,7 @@ class LFSData:
 
 
 class SetterDatagramProtocol(aio.DatagramProtocol):
-    def __init__(self, on_lfs_data, instance, name_to_store, *args, **kwargs):
+    def __init__(self, on_lfs_data, instance, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         self.on_lfs_data = on_lfs_data
@@ -75,16 +75,18 @@ class SetterDatagramProtocol(aio.DatagramProtocol):
 
         self.last_timestamp = None
 
-        self.instance = instance
-        self.name_to_store = name_to_store
-
         self.i = 0
+
+        self.instance = instance
+
+        self._now_processing = False
 
     def connection_made(self, transport):
         self.transport = transport
         # print("Socket ready to receive data")
 
-    def datagram_received(self, data, addr):
+    async def process(self, data: bytes) -> None:
+        self._now_processing = True
         self.i += 1
 
         timestamp = data[:8]
@@ -143,12 +145,19 @@ class SetterDatagramProtocol(aio.DatagramProtocol):
             raw_outgauge_data=raw_outgauge_data,
         )
 
-        # self.__latest_lfs_data = data
-        # setattr(self.instance, self.name_to_store, lfs_data)
-        self.__latest_lfs_data = lfs_data
-        aio.create_task(self.on_lfs_data(lfs_data))
+        self.instance._latest_lfs_data = lfs_data
 
-        # yield data
+        # setattr(self.instance, self.name_to_store, lfs_data)
+        await self.on_lfs_data(lfs_data)
+        # aio.create_task(self.on_lfs_data(lfs_data))
+
+        self._now_processing = False
+
+    def datagram_received(self, data, addr):
+        if self._now_processing:
+            return
+
+        aio.create_task(self.process(data))
 
     def error_received(self, exc):
         print(f"Error received: {exc}")
@@ -225,7 +234,7 @@ class OutsimInterface:
             Callable[[ObjectHitEvent], Coroutine[Any, Any, Any]]
         ] = []
 
-        self.__latest_lfs_data: LFSData | None = None
+        self._latest_lfs_data: LFSData | None = None
 
         # self._mmap_path = get_propagator_write_path() / "mmap_data"
         # self._mmap_path.parent.mkdir(parents=True, exist_ok=True)
@@ -234,9 +243,7 @@ class OutsimInterface:
 
         self.latest_lfs_data_packet: bytes | None = None
 
-        self.setter_datagram_protocol = SetterDatagramProtocol(
-            on_lfs_data, self, "__latest_lfs_data"
-        )
+        self.setter_datagram_protocol = SetterDatagramProtocol(on_lfs_data, self)
 
     async def spin_outgauge_outsim_propagator_start(self) -> None:
         process = None
@@ -519,10 +526,10 @@ class OutsimInterface:
         """
         fmt = "4fid8f"
 
-        assert self.__latest_lfs_data is not None
+        assert self._latest_lfs_data is not None
 
         current_velocity = (
-            self.__latest_lfs_data.processed_outsim_data.linear_velocity_local[0]
+            self._latest_lfs_data.processed_outsim_data.linear_velocity_local[0]
         )
 
         packet = struct.pack(
