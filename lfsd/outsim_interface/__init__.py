@@ -155,6 +155,7 @@ class SetterDatagramProtocol(aio.DatagramProtocol):
 
     def datagram_received(self, data, addr):
         if self._now_processing:
+            print("skipping data")
             return
 
         aio.create_task(self.process(data))

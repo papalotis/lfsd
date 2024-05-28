@@ -33,6 +33,10 @@ class PrinterLFSInterface(LFSInterface):
         brake = 0.0
         await self.send_driving_command(steering, throttle, brake)
 
+        import asyncio
+
+        await asyncio.sleep(0.1)
+
 
 if __name__ == "__main__":
     interface = PrinterLFSInterface()
