@@ -17,7 +17,7 @@ if platform.system() != "Windows":
     else:
         uvloop.install()
 
-__version__ = "0.1.5.5"
+__version__ = "0.1.5.6"
 
 
 __all__ = [

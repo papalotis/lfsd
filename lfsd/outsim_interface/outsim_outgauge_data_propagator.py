@@ -85,8 +85,10 @@ class OutsimOutgaugeDataPropagator:
             time_after = time.time()
 
             diff = time_after - time_before
-            print(f"Time taken: {diff}")
 
+            time_before = time_after
+            if diff > 0.015:
+                print(f"Time taken: {diff}")
             current_time = int(time.time() * 1000)
             current_time_bytes = current_time.to_bytes(8, "little")
             combined = current_time_bytes + outgauge_data + outsim_data + b"ENDOFDATA"
