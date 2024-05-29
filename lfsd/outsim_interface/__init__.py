@@ -79,86 +79,98 @@ class SetterDatagramProtocol(aio.DatagramProtocol):
 
         self.instance = instance
 
+        self.latest_data: bytes | None = None
+
         self._now_processing = False
 
     def connection_made(self, transport):
         self.transport = transport
         # print("Socket ready to receive data")
 
-    async def process(self, data: bytes) -> None:
-        self._now_processing = True
-        self.i += 1
+    async def process_spin(self) -> None:
+        data: bytes | None = None
+        while True:
+            await aio.sleep(0.002)
 
-        timestamp = data[:8]
-        assert len(timestamp) == 8
+            if data == self.latest_data:
+                # print("skiiiip")
+                continue
 
-        self.last_timestamp = timestamp
+            data = self.latest_data
 
-        rest = data[8:]
-        try:
-            outgauge_bytes, outsim_bytes = rest.split(b"LFST")
-        except ValueError:
-            print(f"Error in data loading. Length of data is {len(data)}")
-        outsim_bytes = b"LFST" + outsim_bytes
-        outsim_bytes = outsim_bytes[:272]
+            self.i += 1
 
-        time_after = time()
-        delta_t = time_after - self.time_before
+            timestamp = data[:8]
+            assert len(timestamp) == 8
 
-        raw_outsim_data = decode_full_outsim_packet(outsim_bytes)
-        self.instance._simulation_time = raw_outsim_data.packet_time
+            self.last_timestamp = timestamp
 
-        raw_outgauge_data = decode_outgauge_data(outgauge_bytes)
+            rest = data[8:]
+            try:
+                outgauge_bytes, outsim_bytes = rest.split(b"LFST")
+            except ValueError:
+                print(f"Error in data loading. Length of data is {len(data)}")
+            outsim_bytes = b"LFST" + outsim_bytes
+            outsim_bytes = outsim_bytes[:272]
 
-        # in case the simulation is paused we don't want to
-        # use the real world delta_t, instead we get the average
-        # of the last few runs, since delta_t has a very low variance (it is
-        # effectively the games fps) this is a safe assumption to make
-        if (
-            self.i > 50
-            and len(self.delta_ts) > 0
-            and delta_t > 3 * np.mean(self.delta_ts)
-        ):
-            delta_t = np.mean(self.delta_ts)
+            time_after = time()
+            delta_t = time_after - self.time_before
 
-        self.delta_ts = self.delta_ts[-30:] + [delta_t]
+            raw_outsim_data = decode_full_outsim_packet(outsim_bytes)
+            self.instance._simulation_time = raw_outsim_data.packet_time
 
-        assert self.instance.lyt_interface is not None
+            raw_outgauge_data = decode_outgauge_data(outgauge_bytes)
 
-        processed_outsim_data = process_outsim_data(
-            delta_t,
-            self.instance.lyt_interface,
-            self.previous_angular_velocity,
-            raw_outsim_data,
-        )
+            # in case the simulation is paused we don't want to
+            # use the real world delta_t, instead we get the average
+            # of the last few runs, since delta_t has a very low variance (it is
+            # effectively the games fps) this is a safe assumption to make
+            if (
+                self.i > 50
+                and len(self.delta_ts) > 0
+                and delta_t > 3 * np.mean(self.delta_ts)
+            ):
+                delta_t = np.mean(self.delta_ts)
 
-        self.time_before, self.previous_angular_velocity = (
-            time_after,
-            raw_outsim_data.angular_velocity,
-        )
+            self.delta_ts = self.delta_ts[-30:] + [delta_t]
 
-        lfs_data = LFSData(
-            timestamp=time_after,
-            delta_t=delta_t,
-            raw_outsim_data=raw_outsim_data,
-            processed_outsim_data=processed_outsim_data,
-            raw_outgauge_data=raw_outgauge_data,
-        )
+            assert self.instance.lyt_interface is not None
 
-        self.instance._latest_lfs_data = lfs_data
+            processed_outsim_data = process_outsim_data(
+                delta_t,
+                self.instance.lyt_interface,
+                self.previous_angular_velocity,
+                raw_outsim_data,
+            )
 
-        # setattr(self.instance, self.name_to_store, lfs_data)
-        await self.on_lfs_data(lfs_data)
-        # aio.create_task(self.on_lfs_data(lfs_data))
+            self.time_before, self.previous_angular_velocity = (
+                time_after,
+                raw_outsim_data.angular_velocity,
+            )
 
-        self._now_processing = False
+            lfs_data = LFSData(
+                timestamp=time_after,
+                delta_t=delta_t,
+                raw_outsim_data=raw_outsim_data,
+                processed_outsim_data=processed_outsim_data,
+                raw_outgauge_data=raw_outgauge_data,
+            )
+
+            self.instance._latest_lfs_data = lfs_data
+
+            # setattr(self.instance, self.name_to_store, lfs_data)
+            await self.on_lfs_data(lfs_data)
+            # aio.create_task(self.on_lfs_data(lfs_data))
+
+            self._now_processing = False
 
     def datagram_received(self, data, addr):
-        if self._now_processing:
-            # print("skipping data")
-            return
+        self.latest_data = data
+        # if self._now_processing:
+        #     # print("skipping data")
+        #     return
 
-        aio.create_task(self.process(data))
+        # aio.create_task(self.process_spin(data))
 
     def error_received(self, exc):
         print(f"Error received: {exc}")
@@ -486,8 +498,7 @@ class OutsimInterface:
             lambda: self.setter_datagram_protocol, sock=sock
         )
 
-        while True:
-            await aio.sleep(1_000)
+        await self.setter_datagram_protocol.process_spin()
 
     async def send_outputs(
         self,

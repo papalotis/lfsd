@@ -19,7 +19,7 @@ if platform.system() != "Windows" and not is_wsl1():
     else:
         uvloop.install()
 
-__version__ = "0.1.5.13"
+__version__ = "0.1.5.14"
 
 
 __all__ = [
