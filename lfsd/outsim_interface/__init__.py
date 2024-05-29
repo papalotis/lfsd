@@ -723,8 +723,9 @@ class OutsimInterface:
         lines = [line.split("  ") for line in lines]
         lines = [[x.strip() for x in line if x != ""] for line in lines]
         lines = [
-            [a, *b.split(" "), c, d.replace(" K", "").replace(".", "")]
-            for a, b, c, d in lines
+            [x[0], *x[1].split(" "), x[2], x[3].replace(" K", "").replace(".", "")]
+            for x in lines
+            if len(x) == 4
         ]
         lines = [
             (
