@@ -238,6 +238,8 @@ class LFSInterface(ABC):
             if len(extra_spinners) > 0:
                 print(f"no of extra spinners: {len(extra_spinners)}")
             self.__start_running_windows_script_in_background()
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
             awaitable = asyncio.gather(
                 self.__loop_outsim(),
                 self.__outsim_interface.spin_outgauge_outsim_propagator_start(),
@@ -247,7 +249,7 @@ class LFSInterface(ABC):
                 *extra_spinners,
             )
 
-            loop = asyncio.get_event_loop()
+           
             loop.run_until_complete(awaitable)
         except KeyboardInterrupt:
             if self.__windows_process is not None:
