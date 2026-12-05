@@ -233,6 +233,7 @@ def main() -> None:
 
             for _ in count():
                 # Receive data.
+                # print("Waiting for data")
                 try:
                     data = sock.recv(1024)
                 except socket.timeout:

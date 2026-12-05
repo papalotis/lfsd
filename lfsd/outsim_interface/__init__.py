@@ -344,6 +344,7 @@ class OutsimInterface:
         )
 
         for connection_attempt in count(start=1):
+            print(self.game_address, self.insim_port)
             try:
                 self._insim_reader, self._insim_writer = await aio.open_connection(
                     self.game_address, self.insim_port

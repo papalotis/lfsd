@@ -10,7 +10,6 @@ from time import time
 
 import aiofiles
 import typer
-
 from lfsd import LFSInterface, LFSSamplesDict, ObjectHitEvent
 from lfsd.lyt_interface.detection_model import DetectionModel
 from lfsd.outsim_interface import LFSData
